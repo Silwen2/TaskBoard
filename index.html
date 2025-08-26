@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; 
+            color: #c9d1d9; 
+            min-height: 100vh;
+        }
+        .task-list {
+            min-height: 100px; 
+        }
+        .task-card {
+            cursor: grab;
+            transition: transform 0.2s ease-in-out, background-color 0.2s ease-in-out;
+            transform: scale(1);
+        }
+        .task-card:active {
+            cursor: grabbing;
+            transform: scale(1.02);
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06);
+        }
+        .dragging {
+            opacity: 0.5;
+            border: 2px dashed #58a6ff;
+        }
+        .edit-input {
+            width: 100%;
+            background-color: transparent;
+            border: none;
+            outline: none;
+            font-size: 1rem;
+            font-weight: 600;
+            color: #c9d1d9;
+        }
+        .no-tasks-message {
+            display: none;
+            color: #6e7681; 
+            padding: 1rem;
+        }
+    </style>
+</head>
+<body class="p-8 md:p-12 lg:p-16">
+    <div class="max-w-7xl mx-auto">
+        <h1 class="text-4xl md:text-5xl font-extrabold text-center mb-10 text-white">Task Board</h1>
+
+        <div class="bg-gray-800/50 p-6 md:p-8 rounded-2xl shadow-xl mb-8 flex flex-col md:flex-row items-center space-y-4 md:space-y-0 md:space-x-4 border border-gray-700">
+            <input type="text" id="newTaskInput" placeholder="Add a new task..." class="flex-grow p-3 rounded-xl border border-gray-600 bg-gray-900/50 text-white placeholder-gray-500 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" aria-label="New task input">
+            <select id="taskStatusSelect" class="p-3 rounded-xl border border-gray-600 bg-gray-900/50 text-white">
+                <option value="todo">To Do</option>
+                <option value="inProgress">In Progress</option>
+                <option value="done">Done</option>
+            </select>
+            <button id="addTaskBtn" class="bg-blue-600 text-white font-semibold py-3 px-6 rounded-xl shadow-lg hover:bg-blue-700 transition-colors">Add Task</button>
+        </div>
+
+        <div class="bg-gray-800/50 p-6 md:p-8 rounded-2xl shadow-xl mb-8 flex flex-col md:flex-row items-center space-y-4 md:space-y-0 md:space-x-4 border border-gray-700">
+            <input type="text" id="searchInput" placeholder="Search tasks..." class="flex-grow p-3 rounded-xl border border-gray-600 bg-gray-900/50 text-white placeholder-gray-500 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" aria-label="Search tasks">
+            <button id="clearSearchBtn" class="bg-gray-700 text-gray-300 font-semibold py-3 px-6 rounded-xl shadow-lg hover:bg-gray-600 transition-colors">Clear Search</button>
+        </div>
+
+        <div id="taskColumns" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div id="todoColumn" class="bg-gray-800/50 p-6 rounded-2xl shadow-xl border border-gray-700">
+                <h2 class="text-2xl font-bold mb-4 text-white border-b border-gray-700 pb-2">To Do</h2>
+                <div id="todoList" class="task-list space-y-4">
+                    <p class="no-tasks-message">No tasks in this column.</p>
+                </div>
+            </div>
+
+            <div id="inProgressColumn" class="bg-gray-800/50 p-6 rounded-2xl shadow-xl border border-gray-700">
+                <h2 class="text-2xl font-bold mb-4 text-white border-b border-gray-700 pb-2">In Progress</h2>
+                <div id="inProgressList" class="task-list space-y-4">
+                    <p class="no-tasks-message">No tasks in this column.</p>
+                </div>
+            </div>
+
+            <div id="doneColumn" class="bg-gray-800/50 p-6 rounded-2xl shadow-xl border border-gray-700">
+                <h2 class="text-2xl font-bold mb-4 text-white border-b border-gray-700 pb-2">Done</h2>
+                <div id="doneList" class="task-list space-y-4">
+                    <p class="no-tasks-message">No tasks in this column.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const newTaskInput = document.getElementById('newTaskInput');
+        const addTaskBtn = document.getElementById('addTaskBtn');
+        const taskStatusSelect = document.getElementById('taskStatusSelect');
+        const searchInput = document.getElementById('searchInput');
+        const clearSearchBtn = document.getElementById('clearSearchBtn');
+        const todoList = document.getElementById('todoList');
+        const inProgressList = document.getElementById('inProgressList');
+        const doneList = document.getElementById('doneList');
+        const taskLists = {
+            'todo': todoList,
+            'inProgress': inProgressList,
+            'done': doneList
+        };
+        let tasks = [];
+        let currentlyEditingTask = null; 
+        
+        function createTaskElement(text, status) {
+            const taskCard = document.createElement('div');
+            taskCard.className = 'task-card p-4 rounded-xl border border-gray-600 bg-gray-900 hover:bg-gray-800/50 transition-colors flex justify-between items-center';
+            taskCard.setAttribute('draggable', 'true');
+            taskCard.dataset.text = text;
+            taskCard.dataset.status = status;
+
+            const taskTextSpan = document.createElement('span');
+            taskTextSpan.textContent = text;
+            taskTextSpan.className = 'text-gray-200 font-semibold truncate flex-grow';
+
+            if (status === 'done') {
+                taskTextSpan.classList.add('line-through', 'opacity-50');
+            }
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.innerHTML = '&#x2715;'; 
+            deleteBtn.className = 'text-gray-400 hover:text-red-500 text-xl font-bold ml-4';
+            deleteBtn.onclick = (e) => {
+                e.stopPropagation(); 
+                deleteTask(taskCard);
+            };
+
+            taskTextSpan.ondblclick = () => startEditTask(taskCard, taskTextSpan);
+
+            taskCard.appendChild(taskTextSpan);
+            taskCard.appendChild(deleteBtn);
+
+            taskCard.addEventListener('dragstart', (e) => {
+                e.stopPropagation();
+                e.dataTransfer.setData('text/plain', taskCard.dataset.text);
+                taskCard.classList.add('dragging');
+                currentlyEditingTask = null;
+            });
+            taskCard.addEventListener('dragend', () => {
+                taskCard.classList.remove('dragging');
+            });
+            
+            return taskCard;
+        }
+
+        function addTask(text, status) {
+            if (text.trim() === '') return;
+            const newTask = { text, status };
+            tasks.push(newTask);
+            
+            const taskCard = createTaskElement(text, status);
+            taskLists[status].prepend(taskCard);
+            newTaskInput.value = '';
+            updateNoTasksMessage();
+        }
+        
+        function deleteTask(taskCard) {
+            const text = taskCard.dataset.text;
+            tasks = tasks.filter(task => task.text !== text);
+            taskCard.remove();
+            updateNoTasksMessage();
+        }
+
+        function startEditTask(taskCard, taskTextSpan) {
+            if (currentlyEditingTask) return; 
+            currentlyEditingTask = taskCard;
+            
+            const oldText = taskCard.dataset.text;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = oldText;
+            input.className = 'edit-input';
+            
+            taskCard.replaceChild(input, taskTextSpan);
+            input.focus();
+
+            const saveEdit = () => {
+                const newText = input.value.trim();
+                if (newText !== '' && newText !== oldText) {
+                    updateTaskText(oldText, newText);
+                }
+                
+                const newSpan = document.createElement('span');
+                newSpan.textContent = newText !== '' ? newText : oldText;
+                newSpan.className = 'text-gray-200 font-semibold truncate flex-grow';
+                newSpan.ondblclick = () => startEditTask(taskCard, newSpan);
+
+                if (taskCard.dataset.status === 'done') {
+                    newSpan.classList.add('line-through', 'opacity-50');
+                }
+
+                taskCard.replaceChild(newSpan, input);
+                currentlyEditingTask = null;
+            };
+
+            input.addEventListener('blur', saveEdit);
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    input.blur(); 
+                }
+            });
+        }
+
+        function updateTaskText(oldText, newText) {
+            const taskToUpdate = tasks.find(task => task.text === oldText);
+            if (taskToUpdate) {
+                taskToUpdate.text = newText;
+            }
+            const taskCard = Array.from(document.querySelectorAll('.task-card')).find(card => card.dataset.text === oldText);
+            if(taskCard) {
+                taskCard.dataset.text = newText;
+            }
+        }
+
+        function renderTasks() {
+            Object.values(taskLists).forEach(list => {
+                list.innerHTML = '';
+            });
+
+            const searchTerm = searchInput.value.toLowerCase();
+            const filteredTasks = tasks.filter(task => 
+                task.text.toLowerCase().includes(searchTerm)
+            );
+
+            if (filteredTasks.length === 0 && searchTerm !== '') {
+                Object.values(taskLists).forEach(list => {
+                    const noTasksMsg = list.querySelector('.no-tasks-message');
+                    if (noTasksMsg) {
+                        noTasksMsg.style.display = 'block';
+                    }
+                });
+            } else {
+                filteredTasks.forEach(task => {
+                    const taskCard = createTaskElement(task.text, task.status);
+                    taskLists[task.status].appendChild(taskCard);
+                });
+            }
+
+            updateNoTasksMessage();
+        }
+        
+        function updateNoTasksMessage() {
+            Object.values(taskLists).forEach(list => {
+                const noTasksMsg = list.querySelector('.no-tasks-message');
+                if (noTasksMsg) {
+                    const hasTasks = list.querySelectorAll('.task-card').length > 0;
+                    noTasksMsg.style.display = hasTasks ? 'none' : 'block';
+                }
+            });
+        }
+
+        addTaskBtn.addEventListener('click', () => {
+            const taskText = newTaskInput.value;
+            const taskStatus = taskStatusSelect.value;
+            addTask(taskText, taskStatus);
+        });
+
+        searchInput.addEventListener('input', renderTasks);
+        
+        clearSearchBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            renderTasks();
+        });
+
+        Object.values(taskLists).forEach(list => {
+            list.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                list.classList.add('bg-gray-800'); 
+            });
+            list.addEventListener('dragleave', () => {
+                list.classList.remove('bg-gray-800');
+            });
+            list.addEventListener('drop', (e) => {
+                e.preventDefault();
+                list.classList.remove('bg-gray-800');
+                
+                const draggedTaskText = e.dataTransfer.getData('text/plain');
+                const draggedTaskCard = document.querySelector(`.dragging[data-text="${draggedTaskText}"]`);
+                const newStatus = list.id.replace('List', '');
+                
+                if (draggedTaskCard) {
+                    const taskToUpdate = tasks.find(task => task.text === draggedTaskText);
+                    if (taskToUpdate) {
+                        taskToUpdate.status = newStatus;
+                    }
+                    draggedTaskCard.dataset.status = newStatus;
+                    list.appendChild(draggedTaskCard);
+                    updateNoTasksMessage();
+                    renderTasks(); 
+                }
+            });
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && e.target === newTaskInput) {
+                addTaskBtn.click();
+            }
+            if (e.key === '/' && e.target !== searchInput) {
+                e.preventDefault();
+                searchInput.focus();
+            }
+        });
+        
+        tasks = [
+            { text: 'Review Lecture', status: 'todo' },
+            { text: 'Make a PowerPoint', status: 'todo' },
+            { text: 'Answer Activity', status: 'inProgress' },
+            { text: 'Summarize Lessons', status: 'done' },
+            { text: 'Read the Topic', status: 'todo' }
+        ];
+
+        renderTasks();
+    </script>
+</body>
+</html>
